@@ -1,6 +1,7 @@
 pub mod auth_user;
 pub mod default_selection;
 pub mod environment;
+pub mod init_system;
 pub mod issue_helpers;
 pub mod session;
 pub mod settings;
@@ -8,10 +9,10 @@ pub mod user;
 pub mod num_lock;
 
 use crate::auth_user::auth_user;
+use crate::init_system::InitSystem;
 use crossterm::{cursor::{Hide, Show, MoveTo}, event::{read, Event, KeyCode, KeyEvent}, execute, style::{Print, ResetColor, SetBackgroundColor, SetForegroundColor}, terminal::{self, Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen}};
 use std::env;
 use std::io::{self, Write};
-use std::process::Command;
 use crossterm::cursor::{DisableBlinking, EnableBlinking};
 use crossterm::terminal::size;
 use crate::settings::to_color;
@@ -27,6 +28,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     terminal::enable_raw_mode()?;
 
     let tty_path = environment::get_tty_path();
+
+    // Detect the running init system so reboot/poweroff/session handling can
+    // take the right path (systemd / openrc / runit / sysv).
+    let init = InitSystem::detect();
 
     // Set the config path to default or to arg1 if provided
     let default_path = String::from("/etc/loginrs/config.toml");
@@ -161,8 +166,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                     // Read password (masked)
                     let password = read_password()?;
-                    let (auth_bool, pam_handle) = auth_user(&users[selected_user].name, &password, &tty_path);
-                    if auth_bool{
+                    let pam_session = auth_user(&users[selected_user].name, &password, &tty_path);
+                    if let Some(pam_session) = pam_session {
                         // Save last selection
                         if config.login_behaviour.write_last_to_default_selection {
                             let _ = default_selection::write_selection(
@@ -175,7 +180,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         terminal::disable_raw_mode()?;
                         execute!(stdout.lock(), Clear(ClearType::All))?;
                         execute!(stdout, MoveTo(0, 0))?;
-                        environment::exec_session_as_user(&users[selected_user], &sessions[selected_session], pam_handle);
+                        environment::exec_session_as_user(&users[selected_user], &sessions[selected_session], pam_session);
                         terminal::enable_raw_mode()?;
                         execute!(stdout, MoveTo(0, 0))?;
                         execute!(stdout.lock(), Clear(ClearType::All))?;
@@ -186,7 +191,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 KeyCode::F(1) => {
                     execute!(stdout, MoveTo(1, y_screen-4), Print("→ reboot"))?;
                     if issue_helpers::get_logged_in_users() < 1 {
-                        let _ = Command::new("reboot").status();
+                        let _ = init_system::reboot(init);
                     } else {
                         execute!(stdout, MoveTo(1, y_screen -3), Print("→ reboot not possible, users are logged in"))?;
                     }
@@ -194,7 +199,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 KeyCode::F(2) => {
                     execute!(stdout, MoveTo(1, y_screen-4), Print("→ shutdown"))?;
                     if issue_helpers::get_logged_in_users() < 1 {
-                        let _ = Command::new("shutdown").arg("--poweroff").status();
+                        let _ = init_system::poweroff(init);
                     } else {
                         execute!(stdout, MoveTo(1, y_screen -3), Print("→ shutdown not possible, users are logged in"))?;
                     }

@@ -148,7 +148,7 @@ fn parse_all_sessions(shell_file: &str, x11_folder: &str, wayland_folder: &str) 
 }
 
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let toml_path = "/etc/nclogin/sessions.toml";
+    let toml_path = "/etc/loginrs/sessions.toml";
     let sessions = get_sessions(toml_path, "/etc/shells", "/usr/share/xsessions", "/usr/share/wayland-sessions")?;
 
     for session in &sessions {

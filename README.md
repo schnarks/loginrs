@@ -77,20 +77,36 @@ systemctl disable gdm.service
 systemctl disable sddm.service
 systemctl disable lightdm.service
 ```
-- create a systemd service that spawns a loginrs on the first tty and restarts immidiatly on program crash
+- loginrs is started by overriding the getty unit of the tty you want it on (e.g. tty6), so it
+  reuses the getty unit's tty setup and restart behaviour (getty@.service has Restart=always,
+  so loginrs is restarted immediately on program crash)
+- copy the drop-in from this repository (loginrs.conf) and adjust the tty, then reload and restart
 ```sh
-# mkdir /etc/systemd/system/getty@tty1.service.d
-# touch /etc/systemd/system/getty@tty1.service.d/loginrs.conf
-# bash -c " cat <<EOL > /etc/systemd/system/getty@tty1.service.d/loginrs.conf
-[Service]
-ExecStart=
-ExecStart=-/sbin/loginrs
-EOL"
+# mkdir -p /etc/systemd/system/getty@tty6.service.d
+# cp loginrs.conf /etc/systemd/system/getty@tty6.service.d/loginrs.conf
+# systemctl daemon-reload
+# systemctl restart getty@tty6
+```
+- the drop-in clears agetty's command with an empty ExecStart= and starts loginrs instead;
+  the leading '-' keeps a non-zero exit status from marking the unit as failed
+- to check that loginrs is running on the tty
+```sh
+systemctl status getty@tty6
+```
+- to revert back to the normal agetty login prompt
+```sh
+# rm -r /etc/systemd/system/getty@tty6.service.d
+# systemctl daemon-reload
+# systemctl restart getty@tty6
 ```
 #### open-rc
 - please help out
+- note: loginrs auto-detects openrc (via /run/openrc or /etc/runlevels) and uses the
+  corresponding reboot/poweroff commands, so no extra configuration is needed for that
 #### runit
 - please help out
+- note: loginrs auto-detects runit (via /run/runit or /etc/runit) and uses the
+  corresponding reboot/poweroff commands, so no extra configuration is needed for that
 
 ### test if everything works with a reboot
 ```sh
